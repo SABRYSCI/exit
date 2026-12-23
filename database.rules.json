@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "roster": {
+      ".read": "auth != null && (auth.token.email === 'mushref@school.app' || auth.token.email === 'moallem@school.app')",
+      ".write": "auth != null && auth.token.email === 'mushref@school.app'"
+    },
+    "status": {
+      "$date": {
+        ".read": "auth != null && (auth.token.email === 'mushref@school.app' || auth.token.email === 'moallem@school.app')",
+        ".write": "auth != null && auth.token.email === 'mushref@school.app'",
+        "$sid": {
+          "left": {
+            ".write": "auth != null && auth.token.email === 'moallem@school.app' && data.parent().child('req').exists()",
+            ".validate": "newData.hasChildren(['at','by']) && newData.child('by').isString() && newData.child('by').val().length <= 60"
+          }
+        }
+      }
+    }
+  }
+}
