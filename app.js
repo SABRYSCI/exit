@@ -203,7 +203,7 @@ function row(s) {
   else if (role === 'sup') btn = st
     ? `<button class="act undo" data-a="cancel" data-id="${esc(s.id)}">إلغاء</button>`
     : `<button class="act" data-a="req" data-id="${esc(s.id)}">طلب خروج</button>`;
-  else if (st === 'w') btn = b('left', 'خرج ✓', 'go') + b('absent', 'غائب', 'abs');
+  else if (st === 'w') btn = b('left', 'خرج ✓', 'go');
   else if (st === 'd') btn = b('back', 'تراجع', 'undo');
   else btn = b('absent', 'غائب', 'abs');
   return `<div class="row ${st}"><span class="num">${s.s}</span><div class="who"><b>${esc(s.n)}</b>${role === 'sup' ? `<small>الصف ${esc(s.c)}</small>` : ''}${info}</div>${btn}</div>`;
