@@ -155,7 +155,7 @@ function build() {
         <input type="file" id="file" accept=".xlsx,.xls">
         ${roster.length ? '<button class="big alt" id="reset">إلغاء كل تعليمات اليوم</button>' : ''}
       </div>
-      ${DEMO ? '' : `<form class="card" id="passform">
+      ${DEMO || location.hash !== '#password' ? '' : `<form class="card" id="passform">
         <b>تغيير كلمة مرور المشرف</b>
         <input id="old" type="password" placeholder="كلمة المرور الحالية" autocomplete="current-password" required>
         <input id="new1" type="password" placeholder="كلمة المرور الجديدة (8 خانات على الأقل)" autocomplete="new-password" minlength="8" required>
@@ -316,6 +316,7 @@ async function importFile(e) {
 }
 
 /* ---------- التشغيل ---------- */
+addEventListener('hashchange', () => role === 'sup' && build());
 $('#out').onclick = () => { if (confirm('تسجيل الخروج؟')) { put('roster', ''); store.logout(); } };
 showDate();
 setInterval(() => { showDate(); if (today() !== day) { day = today(); status = {}; seenWaiting = null; if (role) { watchDay(); render(); } } }, 30000);
