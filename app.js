@@ -29,6 +29,10 @@ async function firebaseStore() {
     onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? (u.email === EMAILS.sup ? 'sup' : 'tea') : '')),
     login: (who, pass) => A.signInWithEmailAndPassword(auth, EMAILS[who], pass),
     logout: () => A.signOut(auth),
+    changePass: async (oldPass, newPass) => {
+      await A.reauthenticateWithCredential(auth.currentUser, A.EmailAuthProvider.credential(auth.currentUser.email, oldPass));
+      await A.updatePassword(auth.currentUser, newPass);
+    },
     watch: (path, cb, fail) => D.onValue(r(path), s => cb(s.val()), fail),
     set: (path, val) => D.set(r(path), val),
     now: () => D.serverTimestamp(),
@@ -150,7 +154,15 @@ function build() {
         <b>كشف الطلاب</b><p style="margin:4px 0;color:var(--mute);font-size:14px">ارفع ملف Excel. لا يُقرأ الرقم الشخصي ولا يُحفظ.</p>
         <input type="file" id="file" accept=".xlsx,.xls">
         ${roster.length ? '<button class="big alt" id="reset">إلغاء كل تعليمات اليوم</button>' : ''}
-      </div>`;
+      </div>
+      ${DEMO ? '' : `<form class="card" id="passform">
+        <b>تغيير كلمة مرور المشرف</b>
+        <input id="old" type="password" placeholder="كلمة المرور الحالية" autocomplete="current-password" required>
+        <input id="new1" type="password" placeholder="كلمة المرور الجديدة (8 خانات على الأقل)" autocomplete="new-password" minlength="8" required>
+        <input id="new2" type="password" placeholder="أعد كتابة الجديدة" autocomplete="new-password" required>
+        <button class="big">حفظ كلمة المرور</button>
+      </form>`}`;
+    if ($('#passform')) $('#passform').onsubmit = changePassword;
     $('#q').value = ui.q;
     $('#q').oninput = e => { ui.q = e.target.value; render(); };
     $('#file').onchange = importFile;
@@ -255,6 +267,20 @@ function alertTeacher() {
     o.frequency.value = 880; g.gain.value = .3; o.connect(g).connect(audio.destination);
     o.start(audio.currentTime + d); o.stop(audio.currentTime + d + .18);
   });
+}
+
+async function changePassword(e) {
+  e.preventDefault();
+  const form = e.target;
+  if ($('#new1').value !== $('#new2').value) return toast('الكلمتان الجديدتان غير متطابقتين');
+  try {
+    await store.changePass($('#old').value, $('#new1').value);
+    form.reset();
+    toast('تم تغيير كلمة المرور');
+  } catch (x) {
+    toast(['auth/wrong-password', 'auth/invalid-credential'].includes(x.code) ? 'كلمة المرور الحالية غير صحيحة'
+      : x.code === 'auth/network-request-failed' ? 'تعذر الاتصال بالإنترنت' : 'تعذر تغيير كلمة المرور');
+  }
 }
 
 /* ---------- رفع الكشف (يتجاهل الرقم الشخصي) ---------- */
