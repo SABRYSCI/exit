@@ -35,6 +35,7 @@ async function firebaseStore() {
     },
     watch: (path, cb, fail) => D.onValue(r(path), s => cb(s.val()), fail),
     set: (path, val) => D.set(r(path), val),
+    get: async path => (await D.get(r(path))).val(),
     now: () => D.serverTimestamp(),
     online: cb => D.onValue(r('.info/connected'), s => cb(!!s.val()))
   };
@@ -58,6 +59,7 @@ function demoStore() {
       if (val === null) delete x[last]; else x[last] = val;
       mem = o; put(KEY, JSON.stringify(o)); emit(); ch.postMessage(1);
     },
+    get: async path => at(load(), path),
     now: () => Date.now(),
     online: cb => cb(true)
   };
@@ -131,7 +133,8 @@ function watchDay(fail) {
   stops.push(dayStop);
 }
 const classList = () => [...new Set(roster.map(s => s.c))];
-const state = s => status[s.id]?.left ? 'd' : status[s.id]?.req ? 'w' : '';
+const state = s => status[s.id]?.absent ? 'a' : status[s.id]?.left ? 'd' : status[s.id]?.req ? 'w' : '';
+const who = s => ({ n: s.n, c: s.c, s: s.s }); // تُحفظ مع السجل ليبقى صحيحاً لو تغير الكشف لاحقاً
 
 async function write(path, val) {
   try { await store.set(path, val); }
@@ -150,7 +153,14 @@ function build() {
         <div class="chips" id="tabs"></div><div class="chips" id="classes"></div>
       </div>
       <div id="list"></div>
-      <div class="card" style="margin-top:20px">
+      <div class="card" id="report" style="margin-top:20px">
+        <b>📋 سجلات الغياب والخروج</b>
+        <input type="date" id="rdate" value="${day}" max="${day}">
+        <select id="rcls"><option value="">كل المدرسة</option>${classList().map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <button class="big" id="rshow">عرض السجل</button>
+        <div id="rout"></div>
+      </div>
+      <div class="card">
         <b>كشف الطلاب</b><p style="margin:4px 0;color:var(--mute);font-size:14px">ارفع ملف Excel. لا يُقرأ الرقم الشخصي ولا يُحفظ.</p>
         <input type="file" id="file" accept=".xlsx,.xls">
         ${roster.length ? '<button class="big alt" id="reset">إلغاء كل تعليمات اليوم</button>' : ''}
@@ -166,6 +176,7 @@ function build() {
     $('#q').value = ui.q;
     $('#q').oninput = e => { ui.q = e.target.value; render(); };
     $('#file').onchange = importFile;
+    $('#rshow').onclick = showReport;
     if ($('#reset')) $('#reset').onclick = () => confirm('سيتم مسح كل طلبات الخروج لهذا اليوم. متأكد؟') && write('status/' + day, null);
   } else {
     main.innerHTML = `
@@ -177,8 +188,8 @@ function build() {
 }
 
 function stats(list) {
-  const w = list.filter(s => state(s) === 'w').length, d = list.filter(s => state(s) === 'd').length;
-  return [['', list.length, 'كل الطلاب'], ['w', w, 'مطلوب خروجهم'], ['d', d, 'تم خروجهم'], ['', list.length - d, 'المتبقون في الصف']]
+  const [w, d, a] = ['w', 'd', 'a'].map(k => list.filter(s => state(s) === k).length);
+  return [['', list.length, 'كل الطلاب'], ['a', a, 'الغائبون'], ['', list.length - d - a, 'المتبقون في الصف'], ['w', w, 'مطلوب خروجهم'], ['d', d, 'تم خروجهم']]
     .map(([c, n, t]) => `<div class="stat ${c}"><b>${n}</b><span>${t}</span></div>`).join('');
 }
 
@@ -187,11 +198,14 @@ function row(s) {
   let info = '', btn = '';
   if (st === 'w') info = `<small class="s-w">⏳ مطلوب للإشراف • ${clock(x.req.at)}</small>`;
   if (st === 'd') info = `<small class="s-d">✓ خرج ${clock(x.left.at)} • أخرجه: ${esc(x.left.by)}</small>`;
-  if (role === 'sup') btn = st
+  const b = (a, t, cls = '') => `<button class="act ${cls}" data-a="${a}" data-id="${esc(s.id)}">${t}</button>`;
+  if (st === 'a') { info = `<small class="s-a">✕ غائب • سجله: ${esc(x.absent.by)}</small>`; btn = b('present', 'تراجع', 'undo'); }
+  else if (role === 'sup') btn = st
     ? `<button class="act undo" data-a="cancel" data-id="${esc(s.id)}">إلغاء</button>`
     : `<button class="act" data-a="req" data-id="${esc(s.id)}">طلب خروج</button>`;
-  else if (st === 'w') btn = `<button class="act go" data-a="left" data-id="${esc(s.id)}">خرج ✓</button>`;
-  else if (st === 'd') btn = `<button class="act undo" data-a="back" data-id="${esc(s.id)}">تراجع</button>`;
+  else if (st === 'w') btn = b('left', 'خرج ✓', 'go') + b('absent', 'غائب', 'abs');
+  else if (st === 'd') btn = b('back', 'تراجع', 'undo');
+  else btn = b('absent', 'غائب', 'abs');
   return `<div class="row ${st}"><span class="num">${s.s}</span><div class="who"><b>${esc(s.n)}</b>${role === 'sup' ? `<small>الصف ${esc(s.c)}</small>` : ''}${info}</div>${btn}</div>`;
 }
 
@@ -205,6 +219,7 @@ function render() {
     $('#stats').innerHTML = stats(mine);
     list.innerHTML = `<h2>مطلوب خروجهم الآن</h2>${waiting.map(row).join('') || '<div class="empty">لا يوجد طلاب مطلوبون حالياً</div>'}
       ${g('d').length ? '<h2>تم خروجهم</h2>' + g('d').map(row).join('') : ''}
+      ${g('a').length ? '<h2>الغائبون</h2>' + g('a').map(row).join('') : ''}
       <h2>باقي طلاب الصف</h2>${g('').map(row).join('')}`;
     const ids = new Set(waiting.map(s => s.id));
     if (seenWaiting && [...ids].some(i => !seenWaiting.has(i))) alertTeacher();
@@ -214,7 +229,7 @@ function render() {
   }
   const inCls = roster.filter(s => !ui.cls || s.c === ui.cls);
   $('#stats').innerHTML = stats(inCls);
-  $('#tabs').innerHTML = [['all', 'الكشف'], ['w', 'بانتظار المعلم'], ['d', 'خرجوا']]
+  $('#tabs').innerHTML = [['all', 'الكشف'], ['w', 'بانتظار المعلم'], ['d', 'خرجوا'], ['a', 'الغائبون'], ['rep', '📋 السجلات']]
     .map(([k, t]) => `<button class="chip ${ui.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('');
   const scroll = $('#classes').scrollLeft;
   $('#classes').innerHTML = ['', ...classList()].map(c => {
@@ -234,6 +249,7 @@ function render() {
 main.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.tab === 'rep') return $('#report').scrollIntoView({ behavior: 'smooth' });
   if (b.dataset.tab) { ui.tab = b.dataset.tab; return render(); }
   if (b.dataset.cls !== undefined) { ui.cls = b.dataset.cls; return render(); }
   const { a, id } = b.dataset;
@@ -241,12 +257,17 @@ main.addEventListener('click', e => {
   if (!a || !s) return;
   const path = `status/${day}/${id}`;
   if (a === 'req') {
-    write(path, { req: { at: store.now() } });
+    write(path + '/req', { at: store.now(), ...who(s) });
     toast(`تم طلب: ${s.n} (${s.c})`, () => write(path, null));
   }
   if (a === 'cancel' && (state(s) !== 'd' || confirm(`${s.n} خرج من الصف بالفعل. إلغاء التعليم؟`))) write(path, null);
   if (a === 'left') write(path + '/left', { at: store.now(), by: get('tname') });
   if (a === 'back') write(path + '/left', null);
+  if (a === 'absent') {
+    write(path + '/absent', { at: store.now(), by: get('tname'), ...who(s) });
+    toast(`سُجل غائباً: ${s.n}`, () => write(path + '/absent', null));
+  }
+  if (a === 'present') write(path + '/absent', null);
 });
 
 let toastTimer;
@@ -281,6 +302,50 @@ async function changePassword(e) {
     toast(['auth/wrong-password', 'auth/invalid-credential'].includes(x.code) ? 'كلمة المرور الحالية غير صحيحة'
       : x.code === 'auth/network-request-failed' ? 'تعذر الاتصال بالإنترنت' : 'تعذر تغيير كلمة المرور');
   }
+}
+
+/* ---------- السجلات ---------- */
+async function showReport() {
+  const date = $('#rdate').value, cls = $('#rcls').value, out = $('#rout');
+  if (!date) return toast('اختر التاريخ');
+  out.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
+  let data;
+  try { data = await store.get('status/' + date); }
+  catch { out.innerHTML = '<div class="empty">تعذر جلب السجل. تحقق من الاتصال</div>'; return; }
+  if (!data) { out.innerHTML = '<div class="empty">لا توجد تسجيلات في هذا اليوم</div>'; return; }
+  const byId = new Map(roster.map(s => [s.id, s]));
+  const recs = Object.entries(data).map(([id, x]) => {
+    const s = x.absent?.n ? x.absent : x.req?.n ? x.req : byId.get(id) || { n: id, c: id.split('_')[0], s: '' };
+    return { c: s.c, s: s.s, n: s.n, x };
+  }).filter(r => !cls || r.c === cls)
+    .sort((a, b) => a.c.localeCompare(b.c, 'ar', { numeric: true }) || a.s - b.s);
+  const absent = recs.filter(r => r.x.absent), exits = recs.filter(r => !r.x.absent && (r.x.req || r.x.left));
+  const sum = (cls ? [cls] : classList()).map(c => [c, roster.filter(s => s.c === c).length,
+    absent.filter(r => r.c === c).length, exits.filter(r => r.c === c && r.x.left).length]);
+  const total = i => sum.reduce((t, r) => t + r[i], 0);
+  const tr = (cells, tag = 'td') => `<tr>${cells.map(c => `<${tag}>${esc(c)}</${tag}>`).join('')}</tr>`;
+  out.innerHTML = `<h2>عدد الغائبين: ${absent.length}</h2>
+    <table>${tr(['الصف', 'الطلاب', 'الغائبون', 'خرجوا'], 'th')}${sum.map(r => tr(r)).join('')}${cls ? '' : tr(['المجموع', total(1), total(2), total(3)], 'th')}</table>
+    <h2>أسماء الغائبين</h2>
+    ${absent.length ? '<table>' + tr(['الصف', 'م', 'الاسم'], 'th') + absent.map(r => tr([r.c, r.s, r.n])).join('') + '</table>' : '<div class="empty">لا يوجد غياب مسجل</div>'}
+    <button class="big alt" id="rxls">تنزيل السجل (Excel)</button>`;
+  $('#rxls').onclick = async () => {
+    try {
+      const XLSX = await import(XLSX_URL);
+      const wb = XLSX.utils.book_new();
+      const add = (name, rows) => {
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        ws['!cols'] = rows[0].map(h => ({ wch: h === 'اسم الطالب' ? 34 : 14 }));
+        XLSX.utils.book_append_sheet(wb, ws, name);
+      };
+      add('ملخص', [['الصف', 'عدد الطلاب', 'الغائبون', 'خرجوا'], ...sum, ...(cls ? [] : [['المجموع', total(1), total(2), total(3)]])]);
+      add('الغائبون', [['الصف', 'المسلسل', 'اسم الطالب', 'سجله'], ...absent.map(r => [r.c, r.s, r.n, r.x.absent.by])]);
+      add('الخروج', [['الصف', 'المسلسل', 'اسم الطالب', 'وقت الطلب', 'وقت الخروج', 'أخرجه'],
+        ...exits.map(r => [r.c, r.s, r.n, clock(r.x.req?.at), clock(r.x.left?.at), r.x.left?.by || ''])]);
+      wb.Workbook = { Views: [{ RTL: true }] };
+      XLSX.writeFile(wb, `exit-log-${date}.xlsx`);
+    } catch { toast('تعذر تنزيل الملف'); }
+  };
 }
 
 /* ---------- رفع الكشف (يتجاهل الرقم الشخصي) ---------- */
