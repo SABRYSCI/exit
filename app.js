@@ -11,6 +11,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bahrain' }).format(new Date());
 const clock = t => t ? new Intl.DateTimeFormat('ar-BH-u-nu-latn', { timeZone: 'Asia/Bahrain', hour: 'numeric', minute: '2-digit' }).format(t) : '';
 const norm = s => String(s).replace(/[\u064B-\u065F\u0640\u200E\u200F]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
+const showDate = () => $('#date').textContent = new Intl.DateTimeFormat('ar-BH-u-nu-latn-ca-gregory', { timeZone: 'Asia/Bahrain', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
 const get = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
@@ -104,10 +105,18 @@ function start(who) {
   $('#title').textContent = role === 'sup' ? 'واجهة المشرف' : 'واجهة المعلم';
   main.innerHTML = '<div class="empty">جارٍ تحميل الكشف…</div>';
   const fail = () => { main.innerHTML = '<div class="card">تعذر قراءة البيانات. تأكد من نشر قواعد الحماية في Firebase.</div>'; };
-  stops.push(store.watch('roster', v => {
+  let shownRoster = '';
+  const useRoster = v => {
+    shownRoster = JSON.stringify(v);
     roster = Object.entries(v || {}).map(([id, s]) => ({ id, ...s, k: norm(s.n) }))
       .sort((a, b) => a.c.localeCompare(b.c, 'ar', { numeric: true }) || a.s - b.s);
     loaded = true; build();
+  };
+  // نسخة محفوظة على الهاتف لتظهر الأسماء فوراً، ثم تُحدَّث من قاعدة البيانات
+  try { const c = JSON.parse(get('roster')); if (c) useRoster(c); } catch {}
+  stops.push(store.watch('roster', v => {
+    put('roster', JSON.stringify(v));
+    if (JSON.stringify(v) !== shownRoster) useRoster(v);
   }, fail));
   watchDay(fail);
 }
@@ -281,8 +290,9 @@ async function importFile(e) {
 }
 
 /* ---------- التشغيل ---------- */
-$('#out').onclick = () => confirm('تسجيل الخروج؟') && store.logout();
-setInterval(() => { if (today() !== day) { day = today(); status = {}; seenWaiting = null; if (role) { watchDay(); render(); } } }, 30000);
+$('#out').onclick = () => { if (confirm('تسجيل الخروج؟')) { put('roster', ''); store.logout(); } };
+showDate();
+setInterval(() => { showDate(); if (today() !== day) { day = today(); status = {}; seenWaiting = null; if (role) { watchDay(); render(); } } }, 30000);
 try {
   store = DEMO ? demoStore() : await firebaseStore();
   store.online(ok => { clearTimeout(store.t); store.t = setTimeout(() => $('#net').hidden = ok, ok ? 0 : 2500); });
