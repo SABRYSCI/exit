@@ -4,6 +4,9 @@ const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm';
 const EMAILS = { sup: 'mushref@school.app', tea: 'moallem@school.app' };
 const DEMO = !firebaseConfig.apiKey;
+// صفوف لا تظهر في الموقع (لجان). لإرجاعها اجعل السطر: const HIDDEN = [];
+const HIDDEN = ['3ع'];
+const hidden = c => HIDDEN.some(p => String(c).startsWith(p));
 
 const $ = s => document.querySelector(s);
 const main = $('#main');
@@ -114,7 +117,7 @@ function start(who) {
   let shownRoster = '';
   const useRoster = v => {
     shownRoster = JSON.stringify(v);
-    roster = Object.entries(v || {}).map(([id, s]) => ({ id, ...s, k: norm(s.n) }))
+    roster = Object.entries(v || {}).map(([id, s]) => ({ id, ...s, k: norm(s.n) })).filter(s => !hidden(s.c))
       .sort((a, b) => a.c.localeCompare(b.c, 'ar', { numeric: true }) || a.s - b.s);
     loaded = true; build();
   };
@@ -317,7 +320,7 @@ async function showReport() {
   const recs = Object.entries(data).map(([id, x]) => {
     const s = x.absent?.n ? x.absent : x.req?.n ? x.req : byId.get(id) || { n: id, c: id.split('_')[0], s: '' };
     return { c: s.c, s: s.s, n: s.n, x };
-  }).filter(r => !cls || r.c === cls)
+  }).filter(r => !hidden(r.c) && (!cls || r.c === cls))
     .sort((a, b) => a.c.localeCompare(b.c, 'ar', { numeric: true }) || a.s - b.s);
   const absent = recs.filter(r => r.x.absent), exits = recs.filter(r => !r.x.absent && (r.x.req || r.x.left));
   const sum = (cls ? [cls] : classList()).map(c => [c, roster.filter(s => s.c === c).length,
